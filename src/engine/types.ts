@@ -55,6 +55,13 @@ export interface PreviewMetadata {
   twitterImage: string;
 }
 
+export interface RuntimePerfMetrics {
+  ttfbMs?: number;
+  domContentLoadedMs?: number;
+  loadEventMs?: number;
+  transferSizeKB?: number;
+}
+
 export interface PageStats {
   htmlBytes: number;
   domNodes: number;
@@ -78,6 +85,7 @@ export interface AuditReport {
   quickWins: AuditCheck[];
   preview: PreviewMetadata;
   stats: PageStats;
+  runtimePerf?: RuntimePerfMetrics;
   counts: {
     pass: number;
     warning: number;

@@ -1,4 +1,5 @@
 export const APP_NAME = 'PageAudit Local';
+export const APP_VERSION = '1.1.0';
 
 export const GUMROAD_VERIFY_ENDPOINT = 'https://api.gumroad.com/v2/licenses/verify';
 

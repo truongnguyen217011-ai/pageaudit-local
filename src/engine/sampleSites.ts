@@ -17,7 +17,9 @@ export const DEMO_PROSPECT_SITE: SampleSite = {
   badge: 'Grade D Demo',
   pageUrl: 'https://apexplumbing-austin.com/',
   fileName: 'apexplumbing-index.html',
-  html: `<!DOCTYPE html>
+  html: `<!-- PAGEAUDIT_URL: https://apexplumbing-austin.com/ -->
+<!-- PAGEAUDIT_PERF: {"ttfbMs":1280,"domContentLoadedMs":2450,"loadEventMs":4120,"transferSizeKB":418.5} -->
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />

@@ -534,7 +534,7 @@ export const WhiteLabelTab: React.FC<WhiteLabelTabProps> = ({
             </button>
             <span className="text-[11px] text-slate-400">
               {isPro
-                ? 'Auto-tags URL & captures JS-rendered DOM'
+                ? 'Auto-tags URL, JS-rendered DOM & live TTFB/Load timing'
                 : 'Included free with Pro Lifetime license'}
             </span>
           </div>

@@ -314,6 +314,68 @@ function buildReportCss(accent: string): string {
       flex-wrap: wrap;
       margin-bottom: 22px;
     }
+    .perf-strip {
+      border: 1px solid #c7d2fe;
+      background: #eef2ff;
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin-bottom: 22px;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .perf-strip-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+    .perf-strip-title {
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #3730a3;
+    }
+    .perf-strip-badge {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #4f46e5;
+      color: #ffffff;
+    }
+    .perf-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .perf-metric {
+      background: #ffffff;
+      border: 1px solid #e0e7ff;
+      border-radius: 9px;
+      padding: 10px 12px;
+    }
+    .perf-metric-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: #64748b;
+    }
+    .perf-metric-val {
+      font-size: 17px;
+      font-weight: 800;
+      margin-top: 2px;
+    }
+    .perf-static-note {
+      border: 1px dashed #cbd5e1;
+      background: #f8fafc;
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin-bottom: 22px;
+      font-size: 12px;
+      color: #475569;
+    }
     .stat-chip {
       font-size: 13px;
       font-weight: 600;
@@ -413,6 +475,7 @@ function buildReportCss(accent: string): string {
     }
     @media (max-width: 760px) {
       .grid-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .perf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .content, .header { padding: 22px 20px; }
     }
     @media print {
@@ -506,6 +569,61 @@ export function generateWhiteLabelHtmlReport(
       ${rows}`;
   }).join('');
 
+  const runtimePerfHtml = report.runtimePerf
+    ? (() => {
+        const rp = report.runtimePerf;
+        const ttfbColor =
+          rp.ttfbMs === undefined
+            ? '#334155'
+            : rp.ttfbMs > 1800
+              ? '#dc2626'
+              : rp.ttfbMs > 800
+                ? '#d97706'
+                : '#059669';
+        const dclColor =
+          rp.domContentLoadedMs === undefined
+            ? '#334155'
+            : rp.domContentLoadedMs > 3500
+              ? '#dc2626'
+              : rp.domContentLoadedMs > 1800
+                ? '#d97706'
+                : '#059669';
+        const loadColor =
+          rp.loadEventMs === undefined
+            ? '#334155'
+            : rp.loadEventMs > 5000
+              ? '#dc2626'
+              : rp.loadEventMs > 2500
+                ? '#d97706'
+                : '#059669';
+        return `
+      <section class="perf-strip">
+        <div class="perf-strip-head">
+          <span class="perf-strip-title">Live Browser Navigation Timing</span>
+          <span class="perf-strip-badge">Captured via Bookmarklet</span>
+        </div>
+        <div class="perf-grid">
+          <div class="perf-metric">
+            <div class="perf-metric-label">TTFB</div>
+            <div class="perf-metric-val" style="color:${ttfbColor}">${rp.ttfbMs !== undefined ? `${rp.ttfbMs.toLocaleString()} ms` : '—'}</div>
+          </div>
+          <div class="perf-metric">
+            <div class="perf-metric-label">DOM Ready</div>
+            <div class="perf-metric-val" style="color:${dclColor}">${rp.domContentLoadedMs !== undefined ? `${rp.domContentLoadedMs.toLocaleString()} ms` : '—'}</div>
+          </div>
+          <div class="perf-metric">
+            <div class="perf-metric-label">Full Load</div>
+            <div class="perf-metric-val" style="color:${loadColor}">${rp.loadEventMs !== undefined ? `${rp.loadEventMs.toLocaleString()} ms` : '—'}</div>
+          </div>
+          <div class="perf-metric">
+            <div class="perf-metric-label">Transfer Size</div>
+            <div class="perf-metric-val" style="color:#0f172a">${rp.transferSizeKB !== undefined ? `${rp.transferSizeKB.toFixed(1)} KB` : '—'}</div>
+          </div>
+        </div>
+      </section>`;
+      })()
+    : `<div class="perf-static-note"><strong>Timing Scope:</strong> Static HTML mode — use Bookmarklet for live TTFB/Load metrics.</div>`;
+
   const showWatermark = !branding.hideWatermark || options?.isDemoPreview;
 
   return `<!DOCTYPE html>
@@ -571,6 +689,8 @@ export function generateWhiteLabelHtmlReport(
         <span class="stat-chip">Words: ${report.stats.wordCount.toLocaleString()}</span>
         <span class="stat-chip">DOM Nodes: ${report.stats.domNodes.toLocaleString()}</span>
       </div>
+
+      ${runtimePerfHtml}
 
       <section class="grid-5">${categoryCardsHtml}</section>
 
@@ -742,6 +862,19 @@ export function generateMarkdownReport(report: AuditReport): string {
     `**Overall Score:** ${report.overallScore}/100 (Grade **${report.overallGrade}**) | ` +
       `Critical: **${report.counts.critical}** · Warnings: **${report.counts.warning}** · Passed: **${report.counts.pass}**`
   );
+  if (report.runtimePerf) {
+    const rp = report.runtimePerf;
+    const perfItems: string[] = [];
+    if (rp.ttfbMs !== undefined) perfItems.push(`TTFB: **${rp.ttfbMs} ms**`);
+    if (rp.domContentLoadedMs !== undefined)
+      perfItems.push(`DOM Ready: **${rp.domContentLoadedMs} ms**`);
+    if (rp.loadEventMs !== undefined) perfItems.push(`Full Load: **${rp.loadEventMs} ms**`);
+    if (rp.transferSizeKB !== undefined)
+      perfItems.push(`Transfer: **${rp.transferSizeKB.toFixed(1)} KB**`);
+    lines.push(`**Live Browser Timing:** ${perfItems.join(' · ')}`);
+  } else {
+    lines.push('**Timing Scope:** Static HTML mode — use Bookmarklet for live TTFB/Load metrics.');
+  }
   lines.push('');
   lines.push('## Pillar Scores');
   lines.push('');
@@ -760,7 +893,7 @@ export function generateMarkdownReport(report: AuditReport): string {
   lines.push('');
 
   if (failing.length === 0) {
-    lines.push('- [x] All 36 checks passed! Ready for launch.');
+    lines.push(`- [x] All ${report.counts.total} checks passed! Ready for launch.`);
   } else {
     for (const check of failing) {
       const icon = check.severity === 'critical' ? '[CRITICAL]' : '[WARNING]';
@@ -787,10 +920,11 @@ export function generateMarkdownReport(report: AuditReport): string {
 
 /**
  * Generates a safe, self-contained 1-click bookmarklet that captures the live rendered DOM
- * (including localhost or authenticated pages) and copies it directly to the clipboard
- * with a PAGEAUDIT_URL marker so PageAudit Local auto-populates the page URL on paste.
+ * AND real Navigation Timing metrics (TTFB, DOM Ready, Full Load, Transfer Size) via
+ * `performance.getEntriesByType('navigation')[0]`, copying everything directly to the clipboard
+ * with `PAGEAUDIT_URL` and `PAGEAUDIT_PERF` markers.
  */
 export function generateCaptureBookmarklet(): string {
-  const script = `(function(){try{var html='<!-- PAGEAUDIT_URL: '+location.href+' -->\\n<!DOCTYPE html>\\n'+document.documentElement.outerHTML;var showToast=function(msg,bg){var d=document.createElement('div');d.textContent=msg;d.style.cssText='position:fixed;top:16px;right:16px;z-index:2147483647;background:'+bg+';color:#fff;padding:12px 16px;border-radius:10px;font:600 13px/1.4 system-ui,sans-serif;box-shadow:0 10px 25px rgba(0,0,0,.25)';document.body.appendChild(d);setTimeout(function(){d.remove();},3500);};if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(html).then(function(){showToast('PageAudit Local: DOM copied ('+Math.round(html.length/1024)+' KB)! Paste into PageAudit Local.','#059669');}).catch(function(){var t=document.createElement('textarea');t.value=html;document.body.appendChild(t);t.select();document.execCommand('copy');t.remove();showToast('PageAudit Local: DOM copied via fallback! Paste into PageAudit Local.','#059669');});}else{var t=document.createElement('textarea');t.value=html;document.body.appendChild(t);t.select();document.execCommand('copy');t.remove();showToast('PageAudit Local: DOM copied! Paste into PageAudit Local.','#059669');}}catch(e){alert('PageAudit capture failed: '+e.message);}})();`;
+  const script = `(function(){try{var perfComment='';try{var nav=(performance&&performance.getEntriesByType&&performance.getEntriesByType('navigation')[0])||null;if(nav){var p={};if(typeof nav.responseStart==='number'&&nav.responseStart>0){p.ttfbMs=Math.max(0,Math.round(nav.responseStart-(nav.requestStart||0)));}if(typeof nav.domContentLoadedEventEnd==='number'&&nav.domContentLoadedEventEnd>0){p.domContentLoadedMs=Math.max(0,Math.round(nav.domContentLoadedEventEnd));}if(typeof nav.loadEventEnd==='number'&&nav.loadEventEnd>0){p.loadEventMs=Math.max(0,Math.round(nav.loadEventEnd));}if(typeof nav.transferSize==='number'&&nav.transferSize>=0){p.transferSizeKB=Math.round((nav.transferSize/1024)*10)/10;}if(Object.keys(p).length>0){perfComment='<!-- PAGEAUDIT_PERF: '+JSON.stringify(p)+' -->\\n';}}}catch(_){}var html='<!-- PAGEAUDIT_URL: '+location.href+' -->\\n'+perfComment+'<!DOCTYPE html>\\n'+document.documentElement.outerHTML;var showToast=function(msg,bg){var d=document.createElement('div');d.textContent=msg;d.style.cssText='position:fixed;top:16px;right:16px;z-index:2147483647;background:'+bg+';color:#fff;padding:12px 16px;border-radius:10px;font:600 13px/1.4 system-ui,sans-serif;box-shadow:0 10px 25px rgba(0,0,0,.25)';document.body.appendChild(d);setTimeout(function(){d.remove();},3500);};var suffix=perfComment?' + live timing':'';if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(html).then(function(){showToast('PageAudit Local: DOM'+suffix+' copied ('+Math.round(html.length/1024)+' KB)! Paste into PageAudit Local.','#059669');}).catch(function(){var t=document.createElement('textarea');t.value=html;document.body.appendChild(t);t.select();document.execCommand('copy');t.remove();showToast('PageAudit Local: DOM'+suffix+' copied via fallback! Paste into PageAudit Local.','#059669');});}else{var t=document.createElement('textarea');t.value=html;document.body.appendChild(t);t.select();document.execCommand('copy');t.remove();showToast('PageAudit Local: DOM'+suffix+' copied! Paste into PageAudit Local.','#059669');}}catch(e){alert('PageAudit capture failed: '+e.message);}})();`;
   return `javascript:${script}`;
 }

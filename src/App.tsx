@@ -10,7 +10,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
-import { APP_NAME } from './config';
+import { APP_NAME, APP_VERSION } from './config';
 import { auditHtml } from './engine/auditor';
 import { sanitizeLogoDataUrl } from './engine/reportGenerator';
 import { DEMO_OPTIMIZED_SAAS, DEMO_PROSPECT_SITE } from './engine/sampleSites';
@@ -34,7 +34,7 @@ const DEFAULT_BRANDING: AgencyBranding = {
   accentColor: '#4f46e5',
   clientName: 'Apex Plumbing Austin',
   proposalNote:
-    'We ran a 36-point technical SEO, WCAG accessibility, and performance audit on your homepage. Fixing the critical issues below — especially meta descriptions, missing image alt tags, render-blocking scripts, and exposed staging links — can meaningfully improve Google rankings and mobile conversion rates. We can implement every fix in this report within 48 hours.',
+    'We ran a 37-point technical SEO, WCAG accessibility, and performance audit (including live browser timing) on your homepage. Fixing the critical issues below — especially meta descriptions, missing image alt tags, render-blocking scripts, slow TTFB/load, and exposed staging links — can meaningfully improve Google rankings and mobile conversion rates. We can implement every fix in this report within 48 hours.',
   hideWatermark: true,
 };
 
@@ -163,6 +163,9 @@ export const App: React.FC = () => {
                 <h1 className="text-base font-extrabold tracking-tight text-slate-900 truncate">
                   {APP_NAME}
                 </h1>
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-extrabold bg-slate-100 text-slate-600 border border-slate-200 shrink-0">
+                  v{APP_VERSION.slice(0, 3)}
+                </span>
                 <span className="hidden md:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
                   <ShieldCheck className="w-3.5 h-3.5" />
                   {t.privacyBadge}

@@ -131,11 +131,38 @@ describe('PageAudit Local — Report Generator & XSS Security', () => {
     expect(md).toContain('```html');
   });
 
-  it('generates a valid javascript: capture bookmarklet with PAGEAUDIT_URL marker', () => {
+  it('generates a valid javascript: capture bookmarklet with PAGEAUDIT_URL and PAGEAUDIT_PERF Navigation Timing capture', () => {
     const code = generateCaptureBookmarklet();
     expect(code.startsWith('javascript:(function(){')).toBe(true);
     expect(code).toContain('PAGEAUDIT_URL:');
+    expect(code).toContain('PAGEAUDIT_PERF:');
+    expect(code).toContain("getEntriesByType('navigation')");
+    expect(code).toContain('ttfbMs');
+    expect(code).toContain('domContentLoadedMs');
+    expect(code).toContain('loadEventMs');
+    expect(code).toContain('transferSizeKB');
     expect(code).toContain('document.documentElement.outerHTML');
+  });
+
+  it('renders Live Browser Navigation Timing in HTML/Markdown reports when present, and Static HTML note when absent', () => {
+    const liveReport = auditHtml(DEMO_PROSPECT_SITE.html, DEMO_PROSPECT_SITE.pageUrl);
+    const liveHtml = generateWhiteLabelHtmlReport(liveReport, SAMPLE_BRANDING);
+    expect(liveHtml).toContain('Live Browser Navigation Timing');
+    expect(liveHtml).toContain('1,280 ms');
+    expect(liveHtml).toContain('4,120 ms');
+    expect(liveHtml).toContain('418.5 KB');
+
+    const liveMd = generateMarkdownReport(liveReport);
+    expect(liveMd).toContain('Live Browser Timing');
+    expect(liveMd).toContain('1280 ms');
+
+    const staticReport = auditHtml('<!DOCTYPE html><html lang="en"><head><title>Static Page Test Title</title></head><body><main><h1>Hello</h1></main></body></html>');
+    const staticHtml = generateWhiteLabelHtmlReport(staticReport, SAMPLE_BRANDING);
+    expect(staticHtml).toContain('Static HTML mode');
+    expect(staticHtml).not.toContain('Live Browser Navigation Timing');
+
+    const staticMd = generateMarkdownReport(staticReport);
+    expect(staticMd).toContain('Static HTML mode');
   });
 
   it('hardens logo whitespace, non-base64 SVG data URLs, email mailto links, missing websites, and invalid dates', () => {

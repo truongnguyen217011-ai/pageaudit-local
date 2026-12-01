@@ -9,6 +9,7 @@ import {
   MultiPageSummary,
   PageStats,
   PreviewMetadata,
+  RuntimePerfMetrics,
   SiteWideIssue,
 } from './types';
 
@@ -57,6 +58,59 @@ function extractCommentUrlMarker(html: string): string {
   const match = html.match(/<!--\s*PAGEAUDIT_URL:\s*([^\s>]+)\s*-->/i);
   const candidate = match ? match[1].trim() : '';
   return /^(https?|file):\/\//i.test(candidate) ? candidate : '';
+}
+
+const MAX_REASONABLE_TIMING_MS = 300_000; // 5 minutes
+const MAX_REASONABLE_TRANSFER_KB = 500_000; // 500 MB
+
+function validateTimingMs(val: unknown): number | undefined {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return undefined;
+  if (val < 0 || val > MAX_REASONABLE_TIMING_MS) return undefined;
+  return Math.round(val);
+}
+
+function validateTransferKB(val: unknown): number | undefined {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return undefined;
+  if (val < 0 || val > MAX_REASONABLE_TRANSFER_KB) return undefined;
+  return Math.round(val * 10) / 10;
+}
+
+/**
+ * Strictly parses an optional `<!-- PAGEAUDIT_PERF: {...} -->` bookmarklet comment.
+ * Only accepts finite, non-negative, bounded numeric metrics; silently ignores malformed
+ * or untrusted payloads.
+ */
+export function parseRuntimePerfMarker(html: string): RuntimePerfMetrics | undefined {
+  const match = html.match(/<!--\s*PAGEAUDIT_PERF:\s*(\{[\s\S]*?\})\s*-->/i);
+  if (!match) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(match[1]);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return undefined;
+    }
+    const obj = parsed as Record<string, unknown>;
+    const ttfbMs = validateTimingMs(obj.ttfbMs);
+    const domContentLoadedMs = validateTimingMs(obj.domContentLoadedMs);
+    const loadEventMs = validateTimingMs(obj.loadEventMs);
+    const transferSizeKB = validateTransferKB(obj.transferSizeKB);
+
+    const result: RuntimePerfMetrics = {};
+    if (ttfbMs !== undefined) result.ttfbMs = ttfbMs;
+    if (domContentLoadedMs !== undefined) result.domContentLoadedMs = domContentLoadedMs;
+    if (loadEventMs !== undefined) result.loadEventMs = loadEventMs;
+    if (transferSizeKB !== undefined) result.transferSizeKB = transferSizeKB;
+
+    return Object.keys(result).length > 0 ? result : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function formatMs(ms: number): string {
+  if (ms >= 1000) {
+    return `${(ms / 1000).toFixed(2)}s (${ms.toLocaleString()} ms)`;
+  }
+  return `${ms.toLocaleString()} ms`;
 }
 
 function safeDomainFromUrl(url: string): string {
@@ -176,9 +230,9 @@ function severityPriority(severity: AuditSeverity): number {
 }
 
 /**
- * Pure, 100% client-side HTML/DOM audit engine executing 36 checks across 5 pillars:
+ * Pure, 100% client-side HTML/DOM audit engine executing 37 checks across 5 pillars:
  * Technical SEO (10), Social & OpenGraph (7), Accessibility / WCAG 2.1 (7),
- * Performance Hygiene (6), and Security & Trust Hygiene (6).
+ * Performance Hygiene & Runtime Timing (7), and Security & Trust Hygiene (6).
  */
 export function auditHtml(
   rawHtml: string,
@@ -190,6 +244,7 @@ export function auditHtml(
   const doc = parser.parseFromString(html, 'text/html');
 
   const markerUrl = extractCommentUrlMarker(html);
+  const runtimePerf = parseRuntimePerfMarker(html);
   const canonicalHref =
     doc.querySelector('link[rel="canonical" i]')?.getAttribute('href')?.trim() || '';
   const ogUrl = getMetaContent(doc, 'meta[property="og:url" i]');
@@ -1467,6 +1522,104 @@ export function auditHtml(
     });
   }
 
+  // 30b. Real Runtime Timing Metrics (captured via 1-Click Live-Tab Bookmarklet)
+  if (runtimePerf) {
+    const metricParts: string[] = [];
+    if (runtimePerf.ttfbMs !== undefined) {
+      metricParts.push(`TTFB: ${formatMs(runtimePerf.ttfbMs)}`);
+    }
+    if (runtimePerf.domContentLoadedMs !== undefined) {
+      metricParts.push(`DOM Ready: ${formatMs(runtimePerf.domContentLoadedMs)}`);
+    }
+    if (runtimePerf.loadEventMs !== undefined) {
+      metricParts.push(`Full Load: ${formatMs(runtimePerf.loadEventMs)}`);
+    }
+    if (runtimePerf.transferSizeKB !== undefined) {
+      metricParts.push(`Transfer: ${runtimePerf.transferSizeKB.toFixed(1)} KB`);
+    }
+
+    const criticalReasons: string[] = [];
+    const warningReasons: string[] = [];
+
+    if (runtimePerf.ttfbMs !== undefined) {
+      if (runtimePerf.ttfbMs > 1800) {
+        criticalReasons.push(`slow TTFB (${runtimePerf.ttfbMs} ms; target < 800 ms)`);
+      } else if (runtimePerf.ttfbMs > 800) {
+        warningReasons.push(`elevated TTFB (${runtimePerf.ttfbMs} ms; target < 800 ms)`);
+      }
+    }
+
+    if (runtimePerf.domContentLoadedMs !== undefined) {
+      if (runtimePerf.domContentLoadedMs > 3500) {
+        criticalReasons.push(
+          `slow DOM Ready (${runtimePerf.domContentLoadedMs} ms; target < 1,800 ms)`
+        );
+      } else if (runtimePerf.domContentLoadedMs > 1800) {
+        warningReasons.push(
+          `elevated DOM Ready (${runtimePerf.domContentLoadedMs} ms; target < 1,800 ms)`
+        );
+      }
+    }
+
+    if (runtimePerf.loadEventMs !== undefined) {
+      if (runtimePerf.loadEventMs > 5000) {
+        criticalReasons.push(`slow Full Load (${runtimePerf.loadEventMs} ms; target < 2,500 ms)`);
+      } else if (runtimePerf.loadEventMs > 2500) {
+        warningReasons.push(
+          `moderate Full Load (${runtimePerf.loadEventMs} ms; target < 2,500 ms)`
+        );
+      }
+    }
+
+    const severity: AuditSeverity =
+      criticalReasons.length > 0
+        ? 'critical'
+        : warningReasons.length > 0
+          ? 'warning'
+          : 'pass';
+
+    const issueReasons = [...criticalReasons, ...warningReasons];
+
+    checks.push({
+      id: 'perf-runtime-timing',
+      category: 'performance',
+      title: 'Real Runtime Timing (Live Browser Navigation)',
+      severity,
+      impact: 'high',
+      weight: 18,
+      summary:
+        severity === 'pass'
+          ? `Fast live browser timing — ${metricParts.join(' · ')}.`
+          : `Live timing bottleneck: ${issueReasons.join('; ')} (${metricParts.join(' · ')}).`,
+      details:
+        severity === 'pass'
+          ? 'Real Navigation Timing API metrics captured directly from the live browser tab meet Core Web Vitals responsiveness targets (TTFB <= 800 ms, DOM Ready <= 1,800 ms, Full Load <= 2,500 ms).'
+          : 'Real Navigation Timing metrics captured from the live browser tab exceed target responsiveness budgets. Slow TTFB indicates server/origin latency or missing edge caching, while slow DOM Ready / Full Load points to render-blocking scripts or heavy initial assets.',
+      recommendation:
+        severity === 'pass'
+          ? 'Monitor live TTFB & load timing after major deployments and keep edge caching enabled.'
+          : 'Enable CDN/full-page edge caching to bring TTFB under 800 ms, defer non-critical JS, and compress/lazy-load below-the-fold assets.',
+      fixSnippet:
+        severity !== 'pass'
+          ? `<!-- Speed up TTFB & Load: cache HTML at CDN edge + preload critical hero asset -->\n<link rel="preload" as="image" href="/hero.webp" fetchpriority="high" />\n<script src="/assets/app.js" defer></script>`
+          : undefined,
+    });
+  } else {
+    checks.push({
+      id: 'perf-runtime-timing',
+      category: 'performance',
+      title: 'Real Runtime Timing (Live Browser Navigation)',
+      severity: 'pass',
+      impact: 'low',
+      weight: 0,
+      summary: 'Static HTML mode — use Bookmarklet for live TTFB/Load metrics.',
+      details:
+        'Pasted raw HTML only exposes static DOM & markup signals (render-blocking tags, image dimensions, DOM size, HTML payload). Capture the page via the 1-Click Live-Tab Bookmarklet to record actual browser TTFB, DOM Ready, Full Load, and Transfer Size.',
+      recommendation:
+        'Use the 1-Click Live-Tab Capture Bookmarklet in Tab 4 whenever you want real browser Navigation Timing included in your client report.',
+    });
+  }
+
   // =========================================================================
   // PILLAR 5: SECURITY & TRUST HYGIENE (6 CHECKS)
   // =========================================================================
@@ -1637,7 +1790,7 @@ export function auditHtml(
   const leakExcerpts: string[] = [];
   const commentMatches = html.match(/<!--[\s\S]*?-->/g) || [];
   for (const comment of commentMatches) {
-    if (/PAGEAUDIT_URL:/i.test(comment)) continue;
+    if (/PAGEAUDIT_(URL|PERF):/i.test(comment)) continue;
     if (/\b(TODO|FIXME|HACK|XXX|DEBUG|PASSWORD|API_KEY|SECRET)\b/i.test(comment)) {
       leakExcerpts.push(`Comment: ${truncate(comment, 100)}`);
     }
@@ -1815,6 +1968,7 @@ export function auditHtml(
     quickWins,
     preview,
     stats,
+    runtimePerf,
     counts,
   };
 }

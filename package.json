@@ -1,7 +1,7 @@
 {
   "name": "pageaudit-local",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "100% client-side, offline-first Website SEO, Social/OG, WCAG 2.1 Accessibility, Performance & Security Auditor with White-Label Client Reports.",
   "type": "module",
   "scripts": {

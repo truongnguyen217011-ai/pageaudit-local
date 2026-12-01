@@ -1,19 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { auditHtml, auditMultiplePages, computeGrade } from '../auditor';
+import {
+  auditHtml,
+  auditMultiplePages,
+  computeGrade,
+  parseRuntimePerfMarker,
+} from '../auditor';
 import {
   DEMO_BULK_PACK,
   DEMO_OPTIMIZED_SAAS,
   DEMO_PROSPECT_SITE,
 } from '../sampleSites';
 
-describe('PageAudit Local — Core Audit Engine (36 Checks across 5 Pillars)', () => {
-  it('runs 36 checks covering all 5 required pillars', () => {
+describe('PageAudit Local — Core Audit Engine (37 Checks across 5 Pillars)', () => {
+  it('runs 37 checks covering all 5 required pillars', () => {
     const report = auditHtml(DEMO_OPTIMIZED_SAAS.html, DEMO_OPTIMIZED_SAAS.pageUrl);
-    expect(report.checks.length).toBeGreaterThanOrEqual(35);
+    expect(report.checks.length).toBe(37);
     expect(report.categories.seo.total).toBe(10);
     expect(report.categories.social.total).toBe(7);
     expect(report.categories.accessibility.total).toBe(7);
-    expect(report.categories.performance.total).toBe(6);
+    expect(report.categories.performance.total).toBe(7);
     expect(report.categories.security.total).toBe(6);
     expect(report.counts.total).toBe(report.checks.length);
   });
@@ -239,7 +244,7 @@ describe('PageAudit Local — Core Audit Engine (36 Checks across 5 Pillars)', (
     expect(computeGrade(30)).toBe('F');
   });
 
-  it('executes all 36 checks cleanly on empty, whitespace, malformed, and headless/bodyless HTML', () => {
+  it('executes all 37 checks cleanly on empty, whitespace, malformed, and headless/bodyless HTML', () => {
     const edgeInputs = [
       '',
       '   \n\t  ',
@@ -249,8 +254,8 @@ describe('PageAudit Local — Core Audit Engine (36 Checks across 5 Pillars)', (
 
     for (const input of edgeInputs) {
       const report = auditHtml(input);
-      expect(report.checks).toHaveLength(36);
-      expect(report.counts.total).toBe(36);
+      expect(report.checks).toHaveLength(37);
+      expect(report.counts.total).toBe(37);
       expect(report.overallScore).toBeGreaterThanOrEqual(0);
       expect(report.overallScore).toBeLessThanOrEqual(100);
     }
@@ -284,7 +289,7 @@ describe('PageAudit Local — Core Audit Engine (36 Checks across 5 Pillars)', (
     const report = auditHtml(html, 'https://upper.example.com/');
     const byId = Object.fromEntries(report.checks.map((c) => [c.id, c]));
 
-    expect(report.checks).toHaveLength(36);
+    expect(report.checks).toHaveLength(37);
     expect(byId['seo-title'].severity).toBe('pass');
     expect(byId['seo-meta-description'].severity).toBe('pass');
     expect(byId['seo-canonical'].severity).toBe('pass');
@@ -306,7 +311,7 @@ describe('PageAudit Local — Core Audit Engine (36 Checks across 5 Pillars)', (
     const report = auditHtml(largeHtml);
     const byId = Object.fromEntries(report.checks.map((c) => [c.id, c]));
 
-    expect(report.checks).toHaveLength(36);
+    expect(report.checks).toHaveLength(37);
     expect(byId['perf-dom-size'].severity).toBe('critical');
     expect(byId['perf-html-size'].severity).toBe('critical');
   });
@@ -351,5 +356,74 @@ describe('PageAudit Local — Core Audit Engine (36 Checks across 5 Pillars)', (
     // Untrusted javascript: PAGEAUDIT_URL marker must be ignored when explicit URL is omitted
     const markerReport = auditHtml(`<!-- PAGEAUDIT_URL: javascript:alert(1) --><html><body></body></html>`);
     expect(markerReport.pageUrl).toBe('Pasted HTML Snapshot');
+  });
+
+  it('strictly parses PAGEAUDIT_PERF bookmarklet metrics and rejects malformed or untrusted payloads', () => {
+    const valid = parseRuntimePerfMarker(
+      '<!-- PAGEAUDIT_PERF: {"ttfbMs":245.6,"domContentLoadedMs":812.2,"loadEventMs":1490.4,"transferSizeKB":128.44} --><html></html>'
+    );
+    expect(valid).toEqual({
+      ttfbMs: 246,
+      domContentLoadedMs: 812,
+      loadEventMs: 1490,
+      transferSizeKB: 128.4,
+    });
+
+    // Partial + invalid fields mixed -> only valid finite non-negative fields survive
+    const mixed = parseRuntimePerfMarker(
+      '<!-- PAGEAUDIT_PERF: {"ttfbMs":-50,"domContentLoadedMs":"999","loadEventMs":1200,"transferSizeKB":999999999} -->'
+    );
+    expect(mixed).toEqual({ loadEventMs: 1200 });
+
+    // Malformed JSON, arrays, non-numeric, or out-of-range -> undefined
+    expect(parseRuntimePerfMarker('<!-- PAGEAUDIT_PERF: {not valid json} -->')).toBeUndefined();
+    expect(parseRuntimePerfMarker('<!-- PAGEAUDIT_PERF: {"ttfbMs":"<script>alert(1)</script>"} -->')).toBeUndefined();
+    expect(parseRuntimePerfMarker('<!-- PAGEAUDIT_PERF: {"ttfbMs":99999999,"loadEventMs":-1} -->')).toBeUndefined();
+    expect(parseRuntimePerfMarker('<!DOCTYPE html><html></html>')).toBeUndefined();
+  });
+
+  it('evaluates Real Runtime Timing thresholds in Performance pillar and labels Static HTML mode honestly', () => {
+    const baseBody = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Runtime Timing Test Title</title></head><body><main><h1>Timing</h1></main></body></html>`;
+
+    // 1. Static HTML mode (no PAGEAUDIT_PERF)
+    const staticReport = auditHtml(baseBody);
+    expect(staticReport.runtimePerf).toBeUndefined();
+    const staticCheck = staticReport.checks.find((c) => c.id === 'perf-runtime-timing');
+    expect(staticCheck?.severity).toBe('pass');
+    expect(staticCheck?.weight).toBe(0);
+    expect(staticCheck?.summary).toContain('Static HTML mode');
+
+    // 2. Fast Live Capture -> pass
+    const fastReport = auditHtml(
+      `<!-- PAGEAUDIT_URL: https://fast.example.com/ -->\n<!-- PAGEAUDIT_PERF: {"ttfbMs":210,"domContentLoadedMs":640,"loadEventMs":1180,"transferSizeKB":84.2} -->\n${baseBody}`
+    );
+    expect(fastReport.runtimePerf).toEqual({
+      ttfbMs: 210,
+      domContentLoadedMs: 640,
+      loadEventMs: 1180,
+      transferSizeKB: 84.2,
+    });
+    const fastCheck = fastReport.checks.find((c) => c.id === 'perf-runtime-timing');
+    expect(fastCheck?.severity).toBe('pass');
+    expect(fastCheck?.summary).toContain('210 ms');
+    // Must not trigger debug comment leak check
+    expect(fastReport.checks.find((c) => c.id === 'sec-debug-leaks')?.severity).toBe('pass');
+
+    // 3. Moderate Live Capture -> warning
+    const warnReport = auditHtml(
+      `<!-- PAGEAUDIT_PERF: {"ttfbMs":1150,"domContentLoadedMs":2100,"loadEventMs":3100,"transferSizeKB":320} -->\n${baseBody}`
+    );
+    expect(warnReport.checks.find((c) => c.id === 'perf-runtime-timing')?.severity).toBe('warning');
+
+    // 4. Slow Live Capture -> critical
+    const critReport = auditHtml(
+      `<!-- PAGEAUDIT_PERF: {"ttfbMs":2400,"domContentLoadedMs":4200,"loadEventMs":6500,"transferSizeKB":1250} -->\n${baseBody}`
+    );
+    expect(critReport.checks.find((c) => c.id === 'perf-runtime-timing')?.severity).toBe('critical');
+
+    // 5. Demo 1 includes realistic live timing capture immediately
+    const demo1 = auditHtml(DEMO_PROSPECT_SITE.html, DEMO_PROSPECT_SITE.pageUrl);
+    expect(demo1.runtimePerf?.ttfbMs).toBe(1280);
+    expect(demo1.runtimePerf?.loadEventMs).toBe(4120);
   });
 });
